@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Sign in to RoadSathi">
+  <title>Sign in | RoadSathi</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-shell">
+    <section class="login-card">
+      <a class="brand login-brand" href="{{ url_for('login') }}"><span class="brand-mark">R</span><span>Road<span class="brand-accent">Sathi</span></span></a>
+      <p class="eyebrow">ROAD DAMAGE REPORTING & REPAIR FOLLOW-UP</p>
+      <h1>Welcome back</h1>
+      <p class="login-intro">Sign in with your RoadSathi account. Your role decides which actions you can use.</p>
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}<div class="flash-stack" role="status">{% for category, message in messages %}<div class="flash flash-{{ category }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+      {% endwith %}
+      <form class="login-form" method="post" action="{{ url_for('login') }}">
+        <label>Username<input type="text" name="username" autocomplete="username" required autofocus placeholder="Enter your username"></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required placeholder="Enter your password"></label>
+        <button class="primary-button login-submit" type="submit">Sign in <span>→</span></button>
+      </form>
+      
+      <p class="login-footnote">The application stores password hashes in the Users table. For this college demonstration, change the sample passwords before exposing the site outside your own computer.</p>
+    </section>
+  </main>
+</body>
+</html>

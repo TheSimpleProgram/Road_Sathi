@@ -1,0 +1,26 @@
+{
+  "road_centerline_features_read": 101089,
+  "unique_road_source_ids": 101089,
+  "fix_my_street_source_placemarks": 16545,
+  "explicit_pothole_type": 8526,
+  "blank_type_description_pothole": 3971,
+  "road_cutting_excluded": 2427,
+  "other_records_excluded": 1621,
+  "invalid_classified_records": 0,
+  "imported_historical_pothole_records": 12497,
+  "reliably_matched_within_20m": 12179,
+  "unmatched_points_retained_without_segment_link": 318,
+  "matched_road_segments_imported": 4961,
+  "road_name_type_groups": 183,
+  "mean_match_distance_m": 4.26,
+  "max_match_distance_m": 20.0,
+  "MoRTH_2024_totals": {
+    "accidents": 487707,
+    "injured": 471441,
+    "killed": 177175
+  },
+  "csv_kml_crosscheck": {
+    "csv_rows": 198,
+    "csv_complaints_total": 16545
+  }
+}

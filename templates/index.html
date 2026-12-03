@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="RoadSathi road damage reporting and repair verification DBMS mini-project">
+  <title>RoadSathi | Road reports and repair follow-up</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script defer src="{{ url_for('static', filename='script.js') }}"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top"><span class="brand-mark">R</span><span>Road<span class="brand-accent">Sathi</span></span></a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a href="#overview">Overview</a><a href="#data-insights">Data</a><a href="#map-section">Map</a><a href="#complaints">Complaints</a>
+      {% if current_user.role == 'Admin' %}<a href="#departments">Departments</a><a href="#setup">Manage accounts</a>{% endif %}
+      {% if current_user.role == 'Citizen' %}<a href="#report" class="nav-cta">Report damage</a>{% endif %}
+      <span class="signed-in-chip">{{ current_user.full_name }} · {{ current_user.role }}</span>
+      <form class="logout-form" action="{{ url_for('logout') }}" method="post"><button class="logout-button" type="submit">Sign out</button></form>
+    </nav>
+  </div>
+</header>
+<main class="page-wrap" id="top">
+  <section class="hero" id="overview">
+    <div>
+      <p class="eyebrow">A SIMPLE WAY TO FOLLOW ROAD ISSUES</p>
+      <h1>Report a road issue.<br><span>See what happens next.</span></h1>
+      <p class="hero-copy">Share a damaged-road location and a photo. RoadSathi keeps the report, repair updates and a second citizen’s check together, so it is easy to follow.</p>
+      {% if current_user.role == 'Citizen' %}<a class="primary-link" href="#report">Report a road issue <span>→</span></a>
+      {% elif current_user.role == 'Officer' %}<a class="primary-link" href="#complaints">View my assigned work <span>→</span></a>
+      {% else %}<a class="primary-link" href="#complaints">Manage complaint assignments <span>→</span></a>{% endif %}
+    </div>
+    <div class="hero-note">
+      <div class="note-top"><span class="dot"></span> How RoadSathi works</div>
+      <p class="note-big">A repair is finished<br>when someone checks it.</p>
+      <p class="note-small">A different citizen confirms the repair. If more work is needed, the report goes back to the department.</p>
+      <div class="note-rule"></div>
+      <div class="note-bottom"><span>Project database</span><strong>SQLite · 12 tables</strong></div>
+    </div>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}<div class="flash-stack" role="status">
+      {% for category, message in messages %}<div class="flash flash-{{ category }}">{{ message }}</div>{% endfor %}
+    </div>{% endif %}
+  {% endwith %}
+
+  <section class="section-block">
+    <div class="section-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>RoadSathi overview</h2></div><span class="small-note">Updated from the project database</span></div>
+    <div class="stats-grid stats-five">
+      <article class="stat-card"><span class="stat-label">Live complaints</span><strong>{{ metrics.live_complaints }}</strong><span class="stat-foot">Submitted through this application</span></article>
+      <article class="stat-card"><span class="stat-label">Pending complaints</span><strong>{{ metrics.pending_complaints }}</strong><span class="stat-foot">Not yet citizen-verified</span></article>
+      <article class="stat-card stat-highlight"><span class="stat-label">Repeat damage</span><strong>{{ metrics.repeat_reports }}</strong><span class="stat-foot">Matched to an earlier verified repair</span></article>
+      <article class="stat-card"><span class="stat-label">Verified repairs</span><strong>{{ metrics.verified_repairs }}</strong><span class="stat-foot">Accepted by a different citizen</span></article>
+      <article class="stat-card"><span class="stat-label">Historical BBMP reports</span><strong>{{ "{:,.0f}".format(metrics.historical_reports) }}</strong><span class="stat-foot">2022 source records; not active complaints</span></article>
+    </div>
+    <div class="insights-grid" aria-label="Calculated report insights">
+      <article class="insight-card"><span>Average report risk</span><strong>{{ metrics.average_risk if metrics.average_risk is not none else '—' }}{% if metrics.average_risk is not none %}<small>/100</small>{% endif %}</strong><p>Average of live reports with a complete risk score</p></article>
+      <article class="insight-card"><span>High-priority reports</span><strong>{{ metrics.high_priority }}</strong><p>Reports scoring 75 or above</p></article>
+      <article class="insight-card"><span>Verified share</span><strong>{{ metrics.verified_percentage if metrics.verified_percentage is not none else 0 }}<small>%</small></strong><p>Verified live reports as a share of all live reports</p></article>
+      <article class="insight-card"><span>Average repair time</span><strong>{% if metrics.average_repair_days is not none %}{{ metrics.average_repair_days }}<small> days</small>{% else %}—{% endif %}</strong><p>Only independently verified repairs</p></article>
+    </div>
+  </section>
+
+  <section class="section-block insights-section" id="data-insights">
+    <div class="section-heading"><div><p class="eyebrow">WHAT THE DATABASE SHOWS</p><h2>Report breakdown</h2><p class="section-subtitle">These figures are calculated from SQLite each time the page loads. Historical BBMP records are kept separate from new reports.</p></div>
+      <a class="download-link" href="{{ url_for('download_reports_csv') }}">Download updated live reports CSV ↓</a>
+    </div>
+    <div class="breakdown-grid">
+      <article class="breakdown-card"><h3>Live reports by status</h3><p>How far new reports have moved through the repair process.</p>
+        {% set max_status = (status_rows|map(attribute='report_count')|list|max) if status_rows else 1 %}
+        {% for label in ['Submitted','Assigned','In Progress','Awaiting Verification','Verified'] %}
+          {% set item = (status_rows|selectattr('status','equalto',label)|first) %}
+          {% set count = item.report_count if item else 0 %}
+          <div class="bar-row"><span>{{ label }}</span><div class="bar-track"><i class="status-bar" style="width: {{ (count / max_status * 100) if max_status else 0 }}%"></i></div><strong>{{ count }}</strong></div>
+        {% endfor %}
+      </article>
+      <article class="breakdown-card"><h3>Live reports by damage type</h3><p>Counts from citizen reports submitted through RoadSathi.</p>
+        {% set max_category = (category_rows|map(attribute='report_count')|list|max) if category_rows else 1 %}
+        {% for item in category_rows %}
+          <div class="bar-row"><span>{{ item.category_name }}</span><div class="bar-track"><i class="category-bar" style="width: {{ (item.report_count / max_category * 100) if max_category else 0 }}%"></i></div><strong>{{ item.report_count }}</strong></div>
+        {% endfor %}
+      </article>
+      <article class="breakdown-card"><h3>Live reports by priority</h3><p>Priority uses the project's fixed risk-score bands.</p>
+        {% set max_priority = (priority_rows|map(attribute='report_count')|list|max) if priority_rows else 1 %}
+        {% for label in ['High','Medium','Low'] %}
+          {% set item = (priority_rows|selectattr('priority','equalto',label)|first) %}
+          {% set count = item.report_count if item else 0 %}
+          <div class="bar-row"><span>{{ label }}</span><div class="bar-track"><i class="priority-{{ label|lower }}-bar" style="width: {{ (count / max_priority * 100) if max_priority else 0 }}%"></i></div><strong>{{ count }}</strong></div>
+        {% endfor %}
+      </article>
+      <article class="breakdown-card historical-breakdown"><h3>Historical BBMP reports by ward</h3><p>Top wards in the supplied 2022 pothole dataset; these are not current complaints.</p>
+        {% set max_ward = (ward_rows|map(attribute='report_count')|list|max) if ward_rows else 1 %}
+        {% for item in ward_rows %}
+          <div class="bar-row"><span>{{ item.source_ward }}</span><div class="bar-track"><i class="ward-bar" style="width: {{ (item.report_count / max_ward * 100) if max_ward else 0 }}%"></i></div><strong>{{ item.report_count }}</strong></div>
+        {% endfor %}
+      </article>
+    </div>
+    <p class="export-note">The CSV is a separate, automatically refreshed file at <code>data/road_reports_live.csv</code>. SQLite remains the main database. The CSV contains only live reports entered through the app and updates after report, assignment, repair and verification actions.</p>
+  </section>
+
+  <section class="section-block map-section" id="map-section">
+    <div class="section-heading">
+      <div><p class="eyebrow">WHERE REPORTS ARE LOCATED</p><h2>Road damage map</h2><p class="section-subtitle">The map opens around the available reports. Historical BBMP records are from Bengaluru; new reports can be added at other locations.</p></div>
+      <div class="map-filters">
+        <label>Priority <select id="priorityFilter"><option value="all">All</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="historical">Historical / unscored</option></select></label>
+        <label>Status <select id="mapStatusFilter"><option value="all">All statuses</option><option value="Submitted">Submitted</option><option value="Assigned">Assigned</option><option value="In Progress">In Progress</option><option value="Awaiting Verification">Awaiting Verification</option><option value="Verified">Verified</option><option value="historical">Historical source reports</option><option value="operational">Live reports only</option></select></label>
+      </div>
+    </div>
+    <div class="map-frame">
+      <div id="map" role="application" aria-label="Map showing road damage reports"></div>
+      <div id="mapEmpty" class="map-empty" hidden>No reports match these filters. Try another status or priority.</div>
+      <div id="offlineMap" class="offline-map" hidden>
+        <div class="offline-title">Local location schematic <span>Map tiles are unavailable</span></div>
+        <svg id="offlineSvg" viewBox="0 0 900 430" role="img" aria-label="Schematic plot of database report coordinates"></svg>
+        <p>Points are plotted from stored report coordinates. This is a schematic view, not a street map.</p>
+      </div>
+    </div>
+    <div class="map-footer">
+      <div class="map-legend"><span><i class="legend-dot high"></i>High</span><span><i class="legend-dot medium"></i>Medium</span><span><i class="legend-dot low"></i>Low</span><span><i class="legend-dot unknown"></i>Historical / unscored</span></div>
+      <span id="mapCount" class="small-note">Loading points from SQLite…</span>
+    </div>
+    <p class="map-note">Each dot is a report location from the supplied BBMP KML or a location entered in RoadSathi. Historical records are not current road-condition checks and have no calculated risk score. Map tiles © OpenStreetMap contributors.</p>
+  </section>
+
+  <section class="section-block two-column">
+    <div>
+      <div class="section-heading compact-heading"><div><p class="eyebrow">PROJECT INDICATOR</p><h2>Road health score</h2></div><span class="small-note">Only segments with live records</span></div>
+      {% if health_rows %}
+      <div class="health-list">
+        {% for road in health_rows %}
+        <article class="health-card">
+          <div class="health-top"><div><h3>{{ road.road_name }}</h3><p>{{ road.segment_name }}</p></div><strong class="health-score {% if road.health_score < 60 %}score-low{% elif road.health_score < 80 %}score-mid{% endif %}">{{ road.health_score }}<small>/100</small></strong></div>
+          <div class="progress-track"><span style="width: {{ road.health_score }}%"></span></div>
+          <div class="health-foot"><span>{{ road.unresolved }} unresolved</span><span>{{ road.repeat_count }} repeat</span></div>
+          {% if road.verified_repair_count == 0 %}<p class="health-detail">No verified repair time available; D = 0 for this calculation.</p>{% else %}<p class="health-detail">Average verified repair time: {{ "%.1f"|format(road.average_days or 0) }} days.</p>{% endif %}
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<div class="empty-panel">Road health will appear after the first genuine complaint is submitted. Historical BBMP records are not included in this live operational score.</div>{% endif %}
+      <p class="formula-note">H = 100 − 6U − 5S − 10R − 1.5D. Verified reports are resolved; Awaiting Verification remains unresolved. This is a project-defined indicator, not an official engineering assessment.</p>
+    </div>
+    <aside class="reference-card">
+      <p class="eyebrow">GOVERNMENT REFERENCE · INDIA</p><h2>Road accidents in 2024</h2>
+      {% if accident_stats %}
+      <div class="reference-number">{{ "{:,.0f}".format(accident_stats.number_of_accidents) }}</div>
+      <p class="reference-caption">reported road accidents across India</p>
+      <div class="reference-mini-grid"><div><strong>{{ "{:,.0f}".format(accident_stats.number_of_people_injured) }}</strong><span>people injured</span></div><div><strong>{{ "{:,.0f}".format(accident_stats.number_of_people_killed) }}</strong><span>people killed</span></div></div>
+      <p class="reference-source">{{ accident_stats.source_title }}. National figures for calendar year 2024; not individual road-segment accident counts.</p>
+      <a href="{{ accident_stats.source_url }}" target="_blank" rel="noopener">Open official MoRTH report ↗</a>
+      {% endif %}
+    </aside>
+  </section>
+
+  <section class="section-block" id="complaints">
+    <div class="section-heading"><div><p class="eyebrow">REPORTS ADDED IN THIS APP</p><h2>Citizen complaints</h2><p class="section-subtitle">This list shows reports submitted through RoadSathi. Older BBMP records are kept as historical map references. {% if current_user.role == 'Admin' %}Your role: assign departments and officers.{% elif current_user.role == 'Officer' %}Your role: work on complaints assigned to your account.{% else %}Your role: report potholes and independently verify another citizen’s repair.{% endif %}</p></div>
+      <div class="table-tools"><input type="search" id="complaintSearch" placeholder="Search road or complaint…" aria-label="Search complaints"><select id="statusFilter" aria-label="Filter complaint status"><option value="all">All statuses</option>{% for status in ['Submitted','Assigned','In Progress','Awaiting Verification','Verified'] %}<option>{{ status }}</option>{% endfor %}</select></div>
+    </div>
+    {% if complaints %}
+    <div class="table-wrap"><table class="complaint-table" id="complaintTable"><thead><tr><th>Complaint</th><th>Road / segment</th><th>Risk</th><th>Department</th><th>Status</th><th>Next action</th></tr></thead><tbody>
+      {% for c in complaints %}
+      <tr data-status="{{ c.status }}" data-search="{{ (c.road_name or '') ~ ' ' ~ (c.segment_name or '') ~ ' ' ~ c.category_name ~ ' ' ~ c.description }}">
+        <td class="complaint-cell"><strong>#{{ c.complaint_id }} · {{ c.category_name }}</strong><span>{{ c.description }}</span>{% if c.before_photo %}<a class="file-label photo-file-link" href="{{ url_for('uploaded_file', filename=c.before_photo.split('/')[-1]) }}" target="_blank"><img class="table-photo" src="{{ url_for('uploaded_file', filename=c.before_photo.split('/')[-1]) }}" alt="Pothole before photo">Open report photo</a>{% endif %}{% if c.previous_repair_id %}<em class="repeat-tag">Repeat · repair #{{ c.previous_repair_id }}</em>{% endif %}</td>
+        <td><strong>{{ c.road_name or 'Road name unavailable' }}</strong><span>{{ c.segment_name or 'Segment unavailable' }}</span></td>
+        <td><span class="priority priority-{{ c.priority|lower }}">{{ c.priority }}</span><small class="risk-score">{{ c.risk_score }}/100</small></td>
+        <td>{{ c.department_name or 'Not assigned' }}{% if c.assigned_officer %}<small class="risk-score">{{ c.assigned_officer }}</small>{% endif %}</td>
+        <td><span class="status status-{{ c.status|lower|replace(' ', '-') }}">{{ c.status }}</span></td>
+        <td class="action-cell">
+          {% if current_user.role == 'Admin' and c.status in ['Submitted','Assigned'] and departments %}
+          <details class="action-details"><summary>Assign department and officer</summary><form class="mini-form" action="{{ url_for('assign_complaint', complaint_id=c.complaint_id) }}" method="post">
+            <label>Department<select name="department_id" required><option value="">Choose department</option>{% for d in departments %}<option value="{{ d.department_id }}">{{ d.department_name }}</option>{% endfor %}</select></label>
+            <label>Responsible officer<select name="assigned_to_user_id" required><option value="">Choose officer</option>{% for u in officers %}<option value="{{ u.user_id }}" {% if c.assigned_to_user_id == u.user_id %}selected{% endif %}>{{ u.full_name }}</option>{% endfor %}</select></label>
+            <button class="small-button" type="submit">Save assignment</button></form></details>
+          {% endif %}
+          {% if current_user.role == 'Officer' and c.status == 'Assigned' and c.assigned_to_user_id == current_user.user_id %}
+          <form class="mini-form inline-action-form" action="{{ url_for('start_work', complaint_id=c.complaint_id) }}" method="post"><button class="small-button" type="submit">Start work</button></form>
+          {% endif %}
+          {% if current_user.role == 'Officer' and c.status == 'In Progress' and c.assigned_to_user_id == current_user.user_id %}
+          <details class="action-details" open><summary>Update pothole as fixed</summary><form class="mini-form" action="{{ url_for('add_repair', complaint_id=c.complaint_id) }}" method="post" enctype="multipart/form-data">
+            <label>Photo after repair<input data-photo-preview="repairPreview{{ c.complaint_id }}" type="file" name="after_photo" accept="image/jpeg,image/png,image/webp" capture="environment" required></label><img id="repairPreview{{ c.complaint_id }}" class="photo-preview" alt="After-repair photo preview" hidden><label>Repair notes<input type="text" name="repair_notes" placeholder="Work carried out"></label><button class="small-button" type="submit">Update as fixed</button></form></details>
+          {% endif %}
+          {% if current_user.role == 'Citizen' and c.status == 'Awaiting Verification' and c.user_id != current_user.user_id %}
+          <details class="action-details"><summary>Verify repair</summary><form class="mini-form" action="{{ url_for('verify_repair', complaint_id=c.complaint_id) }}" method="post">
+            <label>Result<select name="verification_status" required><option value="Verified">Looks repaired</option><option value="Rejected">Needs more work</option></select></label><label>Remarks<input type="text" name="remarks" placeholder="Optional note"></label><button class="small-button" type="submit">Save verification</button></form></details>
+          {% elif current_user.role == 'Citizen' and c.status == 'Awaiting Verification' and c.user_id == current_user.user_id %}
+          <span class="muted-label">You reported this. Another citizen must verify the repair.</span>
+          {% endif %}
+          {% if c.status == 'Verified' %}<span class="done-label">Repair verified</span>{% endif %}
+          {% if current_user.role == 'Officer' and c.status in ['Assigned','In Progress'] and c.assigned_to_user_id != current_user.user_id %}<span class="muted-label">Assigned to another officer</span>{% endif %}
+          {% if current_user.role == 'Admin' and c.status == 'Submitted' and (not departments or not officers) %}<span class="muted-label">Add a department and Officer account below.</span>{% endif %}
+          {% if c.latest_repair_id and c.after_photo %}<a class="file-label photo-file-link" href="{{ url_for('uploaded_file', filename=c.after_photo.split('/')[-1]) }}" target="_blank"><img class="table-photo" src="{{ url_for('uploaded_file', filename=c.after_photo.split('/')[-1]) }}" alt="Latest repair photo">View latest repair photo</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody></table><p id="emptyState" class="empty-state" hidden>No complaints match this search.</p></div>
+    {% else %}<div class="empty-panel">No live complaints have been submitted yet. The 2022 imported BBMP history is deliberately not represented as active operational complaints.</div>{% endif %}
+    <p class="table-footnote">Showing up to 100 live complaints. A rejected repair remains in history and returns to In Progress. <a href="{{ url_for('download_reports_csv') }}">Download the latest report data (CSV)</a>.</p>
+  </section>
+
+  <section class="section-block" id="departments">
+    <div class="section-heading"><div><p class="eyebrow">ACCOUNTABILITY</p><h2>Department performance</h2><p class="section-subtitle">Calculated from actual active assignments and verified repairs; no sample metrics are inserted.</p></div></div>
+    {% if department_rows %}
+    <div class="table-wrap"><table class="performance-table"><thead><tr><th>Department</th><th>Pending</th><th>Verified</th><th>Recurring</th><th>Average repair time</th><th>Verified %</th></tr></thead><tbody>
+      {% for d in department_rows %}<tr><td><strong>{{ d.department_name }}</strong></td><td>{{ d.pending_count }}</td><td>{{ d.verified_count }}</td><td>{{ d.recurring_count }}</td><td>{% if d.average_repair_days is not none %}{{ "%.1f"|format(d.average_repair_days) }} days{% else %}No verified time yet{% endif %}</td><td><div class="percent-cell"><span>{{ ((d.verified_count / d.total_assigned * 100)|round|int) if d.total_assigned else 0 }}%</span><div class="tiny-track"><i style="width: {{ ((d.verified_count / d.total_assigned * 100)|round|int) if d.total_assigned else 0 }}%"></i></div></div></td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-panel">Add a verified department and assign a live complaint to see the performance calculations.</div>{% endif %}
+  </section>
+
+  {% if current_user.role == 'Citizen' %}
+  <section class="section-block report-section" id="report">
+    <div class="report-intro"><p class="eyebrow">ADD A ROAD ISSUE</p><h2>Report road damage</h2><p>Tell us where the damage is and attach a photo. A few safety details are needed to calculate the report’s priority.</p>
+      <div class="score-explainer"><strong>Risk score</strong><span>R = (Severity × 12) + (Traffic × 5) + Sensitive place (10) + Previous accident (15). Maximum 100.</span><small>Low 0–49 · Medium 50–74 · High 75–100. Fixed rule-based calculation, not AI.</small></div>
+    </div>
+    <form class="report-form" action="{{ url_for('create_complaint') }}" method="post" enctype="multipart/form-data" id="reportForm">
+      <div class="form-grid">
+        <label>Reporting as<input type="text" value="{{ current_user.full_name }} ({{ current_user.username }})" readonly></label>
+        <label>Location type <select name="location_mode" id="locationMode"><option value="existing">Select a mapped BBMP road segment</option><option value="new">Enter a new road location</option></select></label>
+        <div class="full-field" id="existingLocationFields"><div class="form-grid nested-grid"><label>Road <select id="roadSelect"><option value="">Choose a mapped road</option>{% for r in roads %}<option value="{{ r.road_id }}">{{ r.road_name }}</option>{% endfor %}</select></label><label>Road segment <select name="segment_id" id="segmentSelect"><option value="">Choose a road first</option>{% for s in segments %}<option value="{{ s.segment_id }}" data-road-id="{{ s.road_id }}" data-traffic="{{ s.traffic_density if s.traffic_density is not none else '' }}" data-near="{{ s.near_school_hospital if s.near_school_hospital is not none else '' }}">{{ s.segment_name }}</option>{% endfor %}</select></label></div></div>
+        <div class="full-field manual-fields" id="manualLocationFields" hidden>
+          <div class="location-capture-panel">
+            <div class="location-capture-actions"><button class="outline-button" type="button" id="useCurrentLocation">Use my current location</button><span id="locationMessage" role="status">Or tap the map to place a pin. You can also enter coordinates yourself.</span></div>
+            <div id="locationPickerMap" aria-label="Click the map to select the pothole location"></div>
+          </div>
+          <div class="form-grid nested-grid">
+            <label>Road name<input name="road_name" type="text" placeholder="Actual road name"></label>
+            <label>Segment / landmark<input name="segment_name" type="text" placeholder="Between two landmarks"></label>
+            <label>City<input name="city" type="text" placeholder="City"></label>
+            <label>District<input name="district" type="text" placeholder="District"></label>
+            <label>State<input name="state" type="text" placeholder="State"></label>
+            <label>Road type (optional)<input name="road_type" type="text" placeholder="e.g. Local road"></label>
+            <label>Latitude<input id="reportLatitude" name="latitude" type="number" step="any" min="-90" max="90" placeholder="Select on map or use GPS"></label>
+            <label>Longitude<input id="reportLongitude" name="longitude" type="number" step="any" min="-180" max="180" placeholder="Select on map or use GPS"></label>
+          </div>
+        </div>
+        <label>Damage category <select name="category_id" required><option value="">Choose category</option>{% for c in categories %}<option value="{{ c.category_id }}">{{ c.category_name }}</option>{% endfor %}</select></label>
+        <label>Severity (1–5) <select name="severity" required><option value="">Choose severity</option><option value="1">1 — Minor</option><option value="2">2 — Low</option><option value="3">3 — Moderate</option><option value="4">4 — Serious</option><option value="5">5 — Critical</option></select></label>
+        <label>Traffic density (1–5) <select name="traffic_density" id="trafficDensity" required><option value="">Assess traffic level</option><option value="1">1 — Very low</option><option value="2">2 — Low</option><option value="3">3 — Medium</option><option value="4">4 — High</option><option value="5">5 — Very high</option></select></label>
+        <label>Near a school or hospital? <select name="near_sensitive_place" id="nearSensitive" required><option value="">Choose</option><option value="1">Yes</option><option value="0">No</option></select></label>
+        <label>Previous accident reported here? <select name="previous_accident" required><option value="">Choose</option><option value="1">Yes</option><option value="0">No</option></select></label>
+        <label class="full-field">Description<textarea name="description" rows="3" required placeholder="Describe the actual road damage and nearby landmark"></textarea></label>
+        <label class="full-field upload-field">Photo of the pothole <input id="beforePhoto" data-photo-preview="beforePhotoPreview" type="file" name="before_photo" accept="image/jpeg,image/png,image/webp" capture="environment" required><small>Take a photo with your phone camera or choose one from your device · JPG, PNG or WEBP · maximum 5 MB</small></label>
+        <img id="beforePhotoPreview" class="photo-preview full-field" alt="Pothole photo preview" hidden>
+      </div>
+      {% if not segments %}<p class="form-warning">No mapped BBMP segments are available; use “Enter a new road location” to report a newly located road.</p>{% endif %}
+      <div class="form-bottom"><span>Your photo, pin and report details are saved to SQLite and added to the downloadable CSV.</span><button class="primary-button" type="submit">Submit pothole report <span>→</span></button></div>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if current_user.role == 'Admin' %}
+  <section class="section-block" id="setup">
+    <div class="section-heading"><div><p class="eyebrow">ADMIN AREA</p><h2>Manage accounts and departments</h2><p class="section-subtitle">Create additional role-based logins and enter verified department information. Starter demo accounts are already available.</p></div></div>
+    <div class="setup-grid">
+      <form class="setup-card" action="{{ url_for('add_user') }}" method="post"><h3>Create a login account</h3>
+        <label>Full name<input name="full_name" type="text" required></label><label>Email<input name="email" type="email" required></label><label>Username<input name="username" type="text" autocomplete="off" required></label><label>Initial password<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><label>Phone (optional)<input name="phone" type="tel"></label>
+        <label>Role<select name="role" required><option value="Citizen">Citizen</option><option value="Officer">Officer</option><option value="Admin">Admin</option></select></label><button class="small-button" type="submit">Create account</button>
+      </form>
+      <form class="setup-card" action="{{ url_for('add_department') }}" method="post"><h3>Add a department</h3>
+        <label>Department name<input name="department_name" type="text" required placeholder="Verified department name"></label><label>Jurisdiction<input name="jurisdiction" type="text" required placeholder="Area / ward / district"></label><label>Contact email (optional)<input name="contact_email" type="email"></label><button class="small-button" type="submit">Add department</button>
+      </form>
+      <div class="setup-card"><h3>Registered users</h3>{% if users %}<ul class="simple-list">{% for u in users %}<li><span>{{ u.full_name }} <small>@{{ u.username }}</small></span><small>{{ u.role }}</small></li>{% endfor %}</ul>{% else %}<p class="small-note">No users registered yet.</p>{% endif %}
+        <h3 class="setup-subhead">Departments</h3>{% if departments %}<ul class="simple-list">{% for d in departments %}<li><span>{{ d.department_name }}</span><small>{{ d.jurisdiction }}</small></li>{% endfor %}</ul>{% else %}<p class="small-note">No departments registered yet.</p>{% endif %}
+      </div>
+    </div>
+    <p class="setup-note">Only an Admin can create accounts or departments. User passwords are stored as one-way hashes. The four starter logins are intended for this local classroom demonstration; change them before any public deployment.</p>
+  </section>
+  {% endif %}
+
+  <section class="section-block two-column">
+    <div><div class="section-heading compact-heading"><div><p class="eyebrow">AUDIT TRAIL</p><h2>Recent status history</h2></div></div>
+      {% if recent_history %}<div class="history-panel"><div class="history-list">{% for h in recent_history %}<div class="history-row"><span class="history-dot"></span><div><strong>Complaint #{{ h.complaint_id }} · {{ h.old_status or 'New' }} → {{ h.new_status }}</strong><small>{{ h.full_name }} · {{ h.changed_at }}</small><p>{{ h.remarks or '' }}</p></div></div>{% endfor %}</div></div>{% else %}<div class="empty-panel">Status transitions will appear after a live complaint is submitted.</div>{% endif %}
+    </div>
+    <div><div class="section-heading compact-heading"><div><p class="eyebrow">SOURCE SNAPSHOT</p><h2>Top BBMP wards</h2></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Ward</th><th>Imported reports</th></tr></thead><tbody>{% for w in ward_rows %}<tr><td>{{ w.source_ward }}</td><td>{{ w.report_count }}</td></tr>{% endfor %}</tbody></table></div>
+      <p class="table-footnote">Counts are from the selected historical pothole records. The supplied CSV is an aggregate ward summary for the same 16,545-source-record collection, not a second complaint dataset.</p>
+    </div>
+  </section>
+
+  <section class="section-block" id="database">
+    <div class="section-heading"><div><p class="eyebrow">DATABASE DESIGN</p><h2>The 12 relational tables</h2><p class="section-subtitle">SQLite is the system of record. The historical source rows do not fabricate users, repairs or status transitions.</p></div></div>
+    <div class="database-grid">
+      {% for name,desc in [
+       ('Users','Registered citizens, officers and admins'),('Roads','Actual or user-entered road names'),('Road_Segments','Road sections and assessed factors'),('Accident_Stats','Official state / national statistics'),('Categories','Road damage categories'),('Departments','Verified maintenance departments'),('Complaints','Historical references and live reports'),('Assignments','Department assignment history'),('Repairs','Actual repair attempts and photos'),('Repair_Verification','Independent citizen decisions'),('Repeat_Damage_Tracking','Verified repair recurrence links'),('Status_History','Complaint status transitions')
+      ] %}<div><strong>{{ name }}</strong><span>{{ desc }}</span></div>{% endfor %}
+    </div>
+    <p class="database-note">Primary keys identify each row. Foreign keys connect related records (for example Complaints.user_id → Users.user_id). Repeated details are stored once in their own tables, which reduces update errors and unnecessary duplication.</p>
+  </section>
+
+  <section class="section-block sources-block" id="sources">
+    <div class="section-heading"><div><p class="eyebrow">DATA INTEGRITY</p><h2>What the imported data means</h2></div></div>
+    <div class="source-grid">
+      <div><strong>BBMP Fix My Street · 2022</strong><p>12,497 source rows are classified as pothole reports (8,526 explicitly tagged Pothole; 3,971 untyped descriptions with pothole wording). Road-cutting records and other unclassified types are excluded. The source status is retained separately and is not mapped into the live workflow.</p></div>
+      <div><strong>BBMP road centrelines</strong><p>4,961 matched source segments are imported for these point reports. Matching uses actual line geometry and a 20 m threshold. 318 report points have no reliable match and keep their own coordinates with no segment link.</p></div>
+      <div><strong>MoRTH · 2024</strong><p>The Accident_Stats table stores 36 State/UT rows and one India total for 2024. These values are not attached to individual roads or complaints.</p></div>
+      <div><strong>Traffic and sensitive places</strong><p>The supplied files do not provide reliable segment-level traffic density or school/hospital proximity. These values remain NULL until a user assesses them during a new report.</p></div>
+    </div>
+    <p class="source-warning">Historical BBMP reports are not proof of a current pothole, completed repair or citizen-verified outcome. Project Sadak records were not imported because no public downloadable dataset was supplied. Operational tables are populated only by real application actions.</p>
+  </section>
+
+  <footer class="footer"><a class="brand footer-brand" href="#top"><span class="brand-mark">R</span><span>Road<span class="brand-accent">Sathi</span></span></a><p>Undergraduate DBMS mini-project · Python · Flask · SQLite · SQL · Leaflet</p><a href="#sources">Data sources and limitations ↑</a></footer>
+</main>
+</body>
+</html>
