@@ -1,6 +1,6 @@
 # RoadSathi
 
-**Road damage reporting, repair verification and maintenance management — DBMS mini-project**
+**Road damage reporting, repair verification and maintenance management : DBMS mini-project**
 
 RoadSathi uses a relational SQLite database to keep road reports, department assignments, repair attempts, independent citizen verifications and complaint status history. Its special feature is a simple SQL check for pothole damage that returns after a previously verified repair.
 
